@@ -171,6 +171,93 @@ struct ResizableDashboard: View {
     }
 }
 
+// Keep the native outer resize border and extend its hit area into the panel padding.
+final class ResizeContainer: NSView {
+    typealias Position = NSCursor.FrameResizePosition
+    private var drag: (position: Position, start: NSPoint, frame: NSRect)?
+
+    init(content: NSView, size: NSSize) {
+        super.init(frame: NSRect(origin: .zero, size: size))
+        content.frame = bounds
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Use init(content:size:)") }
+
+    // L-shaped corner targets leave the chip and collapse button clickable.
+    private var zones: [(NSRect, Position)] {
+        let w = bounds.width, h = bounds.height
+        let edge = min(16, 14 * w / ResizableDashboard.defaultWidth)
+        let corner: CGFloat = 34
+        func cornerZone(_ position: Position, right: Bool, top: Bool) -> [(NSRect, Position)] {
+            let horizontal = NSRect(x: right ? w - corner : 0, y: top ? h - edge : 0,
+                                    width: corner, height: edge)
+            let vertical = NSRect(x: right ? w - edge : 0, y: top ? h - corner : edge,
+                                  width: edge, height: corner - edge)
+            return [(horizontal, position), (vertical, position)]
+        }
+        var result = cornerZone(.topLeft, right: false, top: true)
+        result += cornerZone(.topRight, right: true, top: true)
+        result += cornerZone(.bottomLeft, right: false, top: false)
+        result += cornerZone(.bottomRight, right: true, top: false)
+        return result + [
+            (NSRect(x: corner, y: 0, width: w-2*corner, height: edge), .bottom),
+            (NSRect(x: corner, y: h-edge, width: w-2*corner, height: edge), .top),
+            (NSRect(x: 0, y: corner, width: edge, height: h-2*corner), .left),
+            (NSRect(x: w-edge, y: corner, width: edge, height: h-2*corner), .right)
+        ]
+    }
+
+    func position(at point: NSPoint) -> Position? {
+        zones.first { $0.0.contains(point) }?.1
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if position(at: convert(point, from: superview)) != nil { return self }
+        return super.hitTest(point)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        for (rect, position) in zones {
+            addCursorRect(rect, cursor: .frameResize(position: position, directions: .all))
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window, let position = position(at: convert(event.locationInWindow, from: nil)) else { return }
+        drag = (position, window.convertPoint(toScreen: event.locationInWindow), window.frame)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window, let drag else { return }
+        let pointer = window.convertPoint(toScreen: event.locationInWindow)
+        let dx = pointer.x - drag.start.x, dy = pointer.y - drag.start.y
+        var frame = drag.frame
+        switch drag.position {
+        case .left, .topLeft, .bottomLeft:
+            frame.size.width = max(window.minSize.width, frame.width - dx)
+            frame.origin.x = drag.frame.maxX - frame.width
+        case .right, .topRight, .bottomRight:
+            frame.size.width = max(window.minSize.width, frame.width + dx)
+        default: break
+        }
+        switch drag.position {
+        case .bottom, .bottomLeft, .bottomRight:
+            frame.size.height = max(window.minSize.height, frame.height - dy)
+            frame.origin.y = drag.frame.maxY - frame.height
+        case .top, .topLeft, .topRight:
+            frame.size.height = max(window.minSize.height, frame.height + dy)
+        default: break
+        }
+        window.setFrame(frame, display: true)
+    }
+
+    override func mouseUp(with event: NSEvent) { drag = nil }
+}
+
 class Panel: NSPanel {
     // Stay above other apps' floating palettes without covering menus or system alerts.
     static let pinnedLevel = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
@@ -241,7 +328,7 @@ class Delegate: NSObject, NSApplicationDelegate {
         let dashboard = Dashboard(colors: colors, controls: controls, menu: menu, monitor: monitor)
         let hostingView = NSHostingView(rootView: ResizableDashboard(dashboard: dashboard))
         hostingView.sizingOptions = [] // AppKit owns the frame and restores the saved size.
-        panel.contentView = hostingView
+        panel.contentView = ResizeContainer(content: hostingView, size: panel.frame.size)
         show()
         monitor.refresh()
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in self.monitor.refresh() }
