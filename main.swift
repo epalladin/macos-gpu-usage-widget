@@ -5,6 +5,8 @@ struct Server: View {
     @EnvironmentObject var colors: Palette
     let host: String
     let reading: Reading?
+    let busy: Bool
+    let retry: Date?
     var body: some View {
         VStack(spacing: 8) {
             HStack {
@@ -12,11 +14,23 @@ struct Server: View {
                 Spacer()
                 if let r = reading {
                     Text(r.time, style: .time).font(.caption).foregroundStyle(colors[.details])
-                } else { ProgressView().controlSize(.small) }
+                } else if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text("Click Refresh to check").font(.caption).foregroundStyle(colors[.details])
+                }
             }
             if let r = reading {
                 if let error = r.error {
                     Text(error).font(.caption).foregroundStyle(colors[.error]).lineLimit(3).help(error)
+                    if busy {
+                        Text("Retrying…").font(.caption).foregroundStyle(colors[.details])
+                    } else if let retry {
+                        HStack(spacing: 4) {
+                            Text("Retry in")
+                            Text(retry, style: .timer)
+                        }.font(.caption).foregroundStyle(colors[.details])
+                    }
                 } else {
                     let models = Set(r.cards.map(\.model))
                     HStack {
@@ -110,7 +124,7 @@ struct Dashboard: View {
                     .accessibilityLabel(controls.pinned ? "Unpin the window" : "Pin the window")
                     .help(controls.pinned ? "Unpin the window" : "Pin the window")
                     Button { monitor.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                        .disabled(!monitor.busy.isEmpty).help("Refresh now")
+                        .disabled(monitor.hosts.allSatisfy { monitor.busy.contains($0) }).help("Refresh now")
                     Button {
                         monitor.selection = monitor.hosts
                         monitor.choices = monitor.selection + aliases().filter { !monitor.selection.contains($0) }
@@ -136,14 +150,21 @@ struct Dashboard: View {
                 ScrollView {
                     VStack(spacing: 10) {
                         ForEach(monitor.hosts, id: \.self) { host in
-                            Server(host: host, reading: monitor.readings[host])
+                            Server(host: host, reading: monitor.readings[host],
+                                   busy: monitor.busy.contains(host), retry: monitor.nextPoll(host))
                         }
                         if monitor.hosts.isEmpty { Text("Use the sliders above to choose servers.") }
                     }
                 }
                 HStack {
                     Circle().fill(monitor.busy.isEmpty ? colors[.idle] : colors[.refreshing]).frame(width: 6, height: 6)
-                    Text(monitor.busy.isEmpty ? "Refresh every 30s" : "Refreshing…")
+                    if !monitor.busy.isEmpty {
+                        Text("Refreshing…")
+                    } else if monitor.interval == .manual {
+                        Text("Manual refresh")
+                    } else {
+                        Text("Every \(monitor.interval.label)")
+                    }
                     Spacer()
                     Text("\(monitor.readings.values.reduce(0) { $0 + $1.cards.count }) GPUs reporting")
                 }.font(.caption).foregroundStyle(colors[.footer]).padding(.horizontal, 6)
@@ -282,6 +303,7 @@ class Delegate: NSObject, NSApplicationDelegate {
     let chip = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 44, height: 40),
                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let menu = NSMenu()
+    let intervals = NSMenu(title: "Refresh Interval")
     let visibilityItem = NSMenuItem(title: "Collapse to Chip", action: #selector(toggle), keyEquivalent: "")
     let pinItem = NSMenuItem(title: "Pin the window", action: #selector(pin), keyEquivalent: "")
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -317,7 +339,16 @@ class Delegate: NSObject, NSApplicationDelegate {
         }
         colors.onStatusIconChange?(colors.statusColor)
         let customize = NSMenuItem(title: "Customize Colors…", action: #selector(customizeColors), keyEquivalent: "")
-        for entry in [visibilityItem, pinItem, customize, NSMenuItem(title: "Quit GPU Memory", action: #selector(quit), keyEquivalent: "")] {
+        let refresh = NSMenuItem(title: "Refresh Now", action: #selector(refreshNow), keyEquivalent: "")
+        let frequency = NSMenuItem(title: "Refresh Interval", action: nil, keyEquivalent: "")
+        for value in RefreshInterval.allCases {
+            let option = intervals.addItem(withTitle: value.label, action: #selector(changeInterval(_:)), keyEquivalent: "")
+            option.target = self
+            option.tag = value.rawValue
+            option.state = monitor.interval == value ? .on : .off
+        }
+        frequency.submenu = intervals
+        for entry in [visibilityItem, pinItem, refresh, frequency, customize, NSMenuItem(title: "Quit GPU Memory", action: #selector(quit), keyEquivalent: "")] {
             entry.target = self
             menu.addItem(entry)
         }
@@ -330,9 +361,19 @@ class Delegate: NSObject, NSApplicationDelegate {
         hostingView.sizingOptions = [] // AppKit owns the frame and restores the saved size.
         panel.contentView = ResizeContainer(content: hostingView, size: panel.frame.size)
         show()
-        monitor.refresh()
-        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in self.monitor.refresh() }
+        monitor.start()
     }
+
+    func applicationWillTerminate(_ notification: Notification) { monitor.stop() }
+
+    @objc func refreshNow() { monitor.refresh() }
+
+    @objc func changeInterval(_ sender: NSMenuItem) {
+        guard let interval = RefreshInterval(rawValue: sender.tag) else { return }
+        monitor.setInterval(interval)
+        for option in intervals.items { option.state = option === sender ? .on : .off }
+    }
+
     @objc func customizeColors() {
         show()
         if !editor.isVisible, let area = panel.screen?.visibleFrame {
@@ -346,6 +387,7 @@ class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func show() {
+        monitor.setCollapsed(false)
         chip.orderOut(nil)
         visibilityItem.title = "Collapse to Chip"
         NSApp.activate(ignoringOtherApps: true)
@@ -353,6 +395,7 @@ class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func collapse() {
+        monitor.setCollapsed(true)
         visibilityItem.title = "Show GPU Memory"
         chip.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: panel.frame.maxY))
         chip.orderFrontRegardless()

@@ -49,12 +49,20 @@ The first launch starts with **no servers selected**. Click the **sliders** icon
 
 | Action | How |
 | --- | --- |
-| Refresh readings | Click the circular arrow, or wait for the next 30-second refresh. |
+| Refresh readings | Click the circular arrow or choose **Refresh Now** from the chip menu. |
 | Move the panel | Drag the title or the empty space between the title and the buttons. |
 | Resize the panel | Move just inside any edge or corner until the resize cursor appears, then drag. Width scales the text and bars, while height changes how many rows fit. The app remembers the size. |
 | Keep it visible | Click the pin beside Refresh or choose **Pin the window** from the chip menu. A filled pin keeps the panel above normal windows and standard floating palettes, even when another app has focus. The setting survives a restart. |
 | Hide or reopen | Click **×** or choose **Collapse to Chip**. Click the small floating chip to restore the panel, or choose **Show GPU Memory** from the macOS menu bar chip. |
-| Stop polling | Choose **Quit GPU Memory** in the menu bar. Polling continues while collapsed. |
+| Stop polling | Choose **Quit GPU Memory** in the menu bar. Choose **Refresh Interval → Manual** to pause automatic polling without quitting. |
+
+## Polling and VPN access
+
+Open the chip menu and choose **Refresh Interval** to select 10 seconds, 30 seconds (default), 1 minute, 5 minutes, or Manual. Automatic polling slows to once every five minutes per server while the panel is collapsed.
+
+When a server fails, its next retry waits at least 30 seconds, then 1, 2, 5, and 10 minutes on successive failures. Your selected interval and the collapsed interval still apply if they are longer. A successful reading resets that server's backoff. When macOS reports a network reconnection or a newly available interface, the expanded panel can retry failed servers early. Some VPNs reconnect without a detectable network change. Click **Refresh Now** after connecting to try immediately.
+
+During automatic monitoring, the app reuses SSH connections through private sockets. Idle connections expire after six minutes, and Manual refresh uses a one-off SSH connection. The app reads your existing SSH configuration and applies its connection options only to its own SSH commands.
 
 ## Customize colors
 
