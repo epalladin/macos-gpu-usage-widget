@@ -105,6 +105,7 @@ struct Dashboard: View {
                     Button(action: controls.togglePin) {
                         Image(systemName: controls.pinned ? "pin.fill" : "pin")
                             .foregroundStyle(controls.pinned ? colors[.pin] : colors[.icons])
+                            .frame(width: 26, height: 28).contentShape(Rectangle())
                     }
                     .accessibilityLabel(controls.pinned ? "Unpin the window" : "Pin the window")
                     .help(controls.pinned ? "Unpin the window" : "Pin the window")
@@ -153,7 +154,29 @@ struct Dashboard: View {
     }
 }
 
+struct ResizableDashboard: View {
+    let dashboard: Dashboard
+    static let defaultWidth: CGFloat = 380
+    static let minimumSize = NSSize(width: 304, height: 240)
+
+    var body: some View {
+        GeometryReader { geometry in
+            // Scale controls uniformly. Extra height belongs to the scrolling server list.
+            let size = geometry.size
+            let scale = min(1.6, max(0.8, size.width / Self.defaultWidth))
+            dashboard
+                .frame(width: size.width / scale, height: size.height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+    }
+}
+
 class Panel: NSPanel {
+    // Stay above other apps' floating palettes without covering menus or system alerts.
+    static let pinnedLevel = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+    static let spaces: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    static let pinnedSpaces = spaces.union(.canJoinAllApplications)
+
     override var canBecomeKey: Bool { true }
 }
 
@@ -165,7 +188,7 @@ class Delegate: NSObject, NSApplicationDelegate {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: ColorEditor.size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Customize Colors"
         window.isReleasedWhenClosed = false
-        window.level = .floating
+        window.level = Panel.pinnedLevel
         window.contentView = NSHostingView(rootView: ColorEditor(colors: colors) { [weak window] in window?.close() })
         return window
     }()
@@ -175,24 +198,25 @@ class Delegate: NSObject, NSApplicationDelegate {
     let visibilityItem = NSMenuItem(title: "Collapse to Chip", action: #selector(toggle), keyEquivalent: "")
     let pinItem = NSMenuItem(title: "Pin the window", action: #selector(pin), keyEquivalent: "")
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    let panel = Panel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+    let panel = Panel(contentRect: .zero, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
     func applicationDidFinishLaunching(_ notification: Notification) {
         let area = NSScreen.main!.visibleFrame
         let height = min(626, area.height - 30)
-        panel.setFrame(NSRect(x: area.maxX - 397, y: area.maxY - height - 16, width: 380, height: height), display: false)
+        let width = ResizableDashboard.defaultWidth
+        panel.minSize = ResizableDashboard.minimumSize
+        panel.setFrame(NSRect(x: area.maxX - width - 17, y: area.maxY - height - 16,
+                              width: width, height: height), display: false)
         panel.setFrameAutosaveName("GPUPosition")
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.hidesOnDeactivate = false
         panel.isMovable = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         chip.backgroundColor = .clear
         chip.isOpaque = false
         chip.hasShadow = true
         chip.hidesOnDeactivate = false
-        chip.collectionBehavior = panel.collectionBehavior
-        chip.level = .floating
+        chip.collectionBehavior = Panel.pinnedSpaces
+        chip.level = Panel.pinnedLevel
         chip.contentView = NSHostingView(rootView: RestoreChip(colors: colors) { [weak self] in self?.show() })
         colors.onStatusIconChange = { [weak self] color in
             let icon = NSImage(systemSymbolName: "memorychip", accessibilityDescription: "GPU Memory")
@@ -215,7 +239,9 @@ class Delegate: NSObject, NSApplicationDelegate {
         controls.collapse = { [weak self] in self?.collapse() }
         applyPin()
         let dashboard = Dashboard(colors: colors, controls: controls, menu: menu, monitor: monitor)
-        panel.contentView = NSHostingView(rootView: dashboard.frame(width: 380, height: height))
+        let hostingView = NSHostingView(rootView: ResizableDashboard(dashboard: dashboard))
+        hostingView.sizingOptions = [] // AppKit owns the frame and restores the saved size.
+        panel.contentView = hostingView
         show()
         monitor.refresh()
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in self.monitor.refresh() }
@@ -254,7 +280,9 @@ class Delegate: NSObject, NSApplicationDelegate {
 
     func applyPin() {
         panel.isFloatingPanel = controls.pinned
-        panel.level = controls.pinned ? .floating : .normal
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = controls.pinned ? Panel.pinnedSpaces : Panel.spaces
+        panel.level = controls.pinned ? Panel.pinnedLevel : .normal
         pinItem.state = controls.pinned ? .on : .off
     }
 

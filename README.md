@@ -51,7 +51,8 @@ The first launch starts with **no servers selected**. Click the **sliders** icon
 | --- | --- |
 | Refresh readings | Click the circular arrow, or wait for the next 30-second refresh. |
 | Move the panel | Drag the title or the empty space between the title and the buttons. |
-| Keep it visible | Click the pin beside Refresh or choose **Pin the window** from the chip menu. A filled pin means the panel stays above normal windows. The setting survives a restart. |
+| Resize the panel | Drag any edge or corner. Width scales the text and bars, while height changes how many rows fit. The app remembers the size. |
+| Keep it visible | Click the pin beside Refresh or choose **Pin the window** from the chip menu. A filled pin keeps the panel above normal windows and standard floating palettes, even when another app has focus. The setting survives a restart. |
 | Hide or reopen | Click **×** or choose **Collapse to Chip**. Click the small floating chip to restore the panel, or choose **Show GPU Memory** from the macOS menu bar chip. |
 | Stop polling | Choose **Quit GPU Memory** in the menu bar. Polling continues while collapsed. |
 
