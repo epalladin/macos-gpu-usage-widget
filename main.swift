@@ -21,7 +21,14 @@ final class ResizeContainer: NSView {
     // L-shaped corner targets leave the chip and collapse button clickable.
     private var zones: [(NSRect, Position)] {
         let w = bounds.width, h = bounds.height
-        let edge: CGFloat = layout.horizontal ? 10 : layout.compact ? 14 : min(16, 14 * w / PanelLayout.standardWidth)
+        let edge: CGFloat
+        if layout.horizontal {
+            edge = 10
+        } else if layout.compact {
+            edge = layout.usesTightSpacing(at: bounds.size) ? 9 : 14
+        } else {
+            edge = min(16, 14 * w / PanelLayout.standardWidth)
+        }
         let corner: CGFloat = 34
         func cornerZone(_ position: Position, right: Bool, top: Bool) -> [(NSRect, Position)] {
             let horizontal = NSRect(x: right ? w - corner : 0, y: top ? h - edge : 0,

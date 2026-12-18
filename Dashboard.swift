@@ -31,6 +31,7 @@ struct PanelLayout: Equatable {
     var horizontal = false
 
     static let standardWidth: CGFloat = 380
+    static let compactToolbarWidth: CGFloat = 210
 
     var frameName: String {
         switch (compact, horizontal) {
@@ -43,7 +44,11 @@ struct PanelLayout: Equatable {
 
     var minimumSize: NSSize {
         if horizontal { return NSSize(width: 380, height: compact ? 66 : 102) }
-        return compact ? NSSize(width: 250, height: 130) : NSSize(width: 304, height: 240)
+        return compact ? NSSize(width: 128, height: 96) : NSSize(width: 304, height: 240)
+    }
+
+    func usesTightSpacing(at size: NSSize) -> Bool {
+        compact && !horizontal && (size.width < Self.compactToolbarWidth || size.height < 155)
     }
 
     func defaultFrame(in area: NSRect) -> NSRect {
@@ -100,9 +105,10 @@ struct Server: View {
     let busy: Bool
     let retry: Date?
     let layout: PanelLayout
+    var tightSpacing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: layout.horizontal || layout.compact ? 5 : 8) {
+        VStack(alignment: .leading, spacing: tightSpacing ? 3 : (layout.horizontal || layout.compact ? 5 : 8)) {
             header
             if let reading, reading.error == nil {
                 if layout.horizontal {
@@ -124,7 +130,7 @@ struct Server: View {
                 errorStatus(error)
             }
         }
-        .padding(layout.horizontal ? (layout.compact ? 7 : 9) : (layout.compact ? 10 : 14))
+        .padding(tightSpacing ? 6 : (layout.horizontal ? (layout.compact ? 7 : 9) : (layout.compact ? 10 : 14)))
         .frame(minWidth: layout.horizontal ? (layout.compact ? 108 : 180) : nil,
                maxWidth: layout.horizontal ? nil : .infinity, alignment: .leading)
         .background(colors[.card], in: RoundedRectangle(cornerRadius: layout.horizontal ? 8 : 13))
@@ -250,7 +256,7 @@ struct Dashboard: View {
             let size = geometry.size
             let scale: CGFloat = layout.compact || layout.horizontal ? 1
                 : min(1.6, max(0.8, size.width / PanelLayout.standardWidth))
-            content
+            content(at: size)
                 .frame(width: size.width / scale, height: size.height / scale)
                 .scaleEffect(scale, anchor: .topLeading)
         }
@@ -260,37 +266,45 @@ struct Dashboard: View {
         .preferredColorScheme(colors.scheme)
     }
 
-    private var content: some View {
-        Group {
+    private func content(at size: NSSize) -> some View {
+        let tightSpacing = layout.usesTightSpacing(at: size)
+        let toolbarHeight: CGFloat = tightSpacing ? 24 : 28
+        return Group {
             if layout.horizontal {
                 HStack(spacing: 8) {
-                    menuButton
-                    dragGrip
+                    menuButton()
+                    dragGrip()
                     ScrollView(.horizontal) {
-                        HStack(spacing: 8) { serverCards }
+                        HStack(spacing: 8) { serverCards() }
                             .frame(maxHeight: .infinity)
                     }
                     toolbarButtons
                 }
                 .padding(.horizontal, 15).padding(.vertical, 10)
             } else {
-                VStack(spacing: layout.compact ? 7 : 12) {
+                VStack(spacing: tightSpacing ? 4 : (layout.compact ? 7 : 12)) {
                     HStack(spacing: layout.compact ? 8 : 14) {
-                        menuButton
+                        menuButton(height: toolbarHeight)
                         if layout.compact {
-                            dragGrip.frame(maxWidth: .infinity)
+                            dragGrip(height: toolbarHeight, fillsWidth: true)
                         } else {
                             Text("GPU memory").font(.headline)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                                 .overlay { DragHandle().help("Drag to move the panel") }
                         }
-                        toolbarButtons
-                    }.padding(.horizontal, 6).frame(height: 28)
+                        if layout.compact && size.width < PanelLayout.compactToolbarWidth {
+                            collapseButton
+                        } else {
+                            toolbarButtons
+                        }
+                    }.padding(.horizontal, tightSpacing ? 0 : 6).frame(height: toolbarHeight)
                     ScrollView {
-                        VStack(spacing: layout.compact ? 6 : 10) { serverCards }
+                        VStack(spacing: tightSpacing ? 4 : (layout.compact ? 6 : 10)) {
+                            serverCards(tightSpacing: tightSpacing)
+                        }
                     }
                     if !layout.compact { footer }
-                }.padding(14)
+                }.padding(tightSpacing ? 9 : 14)
             }
         }
         .buttonStyle(.plain)
@@ -298,10 +312,10 @@ struct Dashboard: View {
         .clipShape(RoundedRectangle(cornerRadius: layout.horizontal ? 14 : 20))
     }
 
-    @ViewBuilder private var serverCards: some View {
+    @ViewBuilder private func serverCards(tightSpacing: Bool = false) -> some View {
         ForEach(monitor.hosts, id: \.self) { host in
             Server(host: host, reading: monitor.readings[host], busy: monitor.busy.contains(host),
-                   retry: monitor.nextPoll(host), layout: layout)
+                   retry: monitor.nextPoll(host), layout: layout, tightSpacing: tightSpacing)
         }
         if monitor.hosts.isEmpty {
             if layout.compact {
@@ -315,19 +329,20 @@ struct Dashboard: View {
         }
     }
 
-    private var menuButton: some View {
+    private func menuButton(height: CGFloat = 28) -> some View {
         Button {
             menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         } label: {
             Image(systemName: "memorychip").foregroundStyle(colors[.logo])
-                .frame(width: 26, height: 28).contentShape(Rectangle())
+                .frame(width: 26, height: height).contentShape(Rectangle())
         }.accessibilityLabel("GPU Memory menu").help("GPU Memory menu")
     }
 
-    private var dragGrip: some View {
+    private func dragGrip(height: CGFloat = 28, fillsWidth: Bool = false) -> some View {
         Image(systemName: "line.3.horizontal").rotationEffect(.degrees(90))
             .foregroundStyle(colors[.details])
-            .frame(width: 16, height: 28)
+            .frame(minWidth: 16, maxWidth: fillsWidth ? .infinity : 16)
+            .frame(height: height)
             .overlay { DragHandle().help("Drag to move the panel") }
             .accessibilityHidden(true)
     }
@@ -345,10 +360,19 @@ struct Dashboard: View {
                 .disabled(monitor.hosts.allSatisfy { monitor.busy.contains($0) }).help("Refresh now")
             Button(action: controls.chooseServers) { Image(systemName: "slider.horizontal.3") }
                 .accessibilityLabel("Choose SSH servers").help("Choose SSH servers")
-            Button(action: controls.collapse) { Image(systemName: "xmark") }
-                .accessibilityLabel("Collapse to a chip").help("Collapse to a chip")
+            collapseButton
         }
         .foregroundStyle(colors[.icons])
+    }
+
+    private var collapseButton: some View {
+        Button(action: controls.collapse) {
+            Image(systemName: "xmark")
+                .foregroundStyle(colors[.icons])
+                .frame(minWidth: 18, minHeight: 20)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Collapse to a chip").help("Collapse to a chip")
     }
 
     private var footer: some View {

@@ -60,7 +60,7 @@ The first launch starts with **no servers selected**. Click the **sliders** icon
 
 Open the chip menu in the panel or macOS menu bar to switch layouts.
 
-- **Super Compact** shows each server name and one unlabeled memory bar per GPU.
+- **Super Compact** shows each server name and one unlabeled memory bar per GPU. With Horizontal off, you can resize it down to 128 × 96 points. At narrow widths, use the chip menu to pin the window, refresh, or choose servers. Scroll vertically for additional GPU rows.
 - **Horizontal** places a strip beneath the macOS menu bar on first use. Scroll sideways to see servers or GPUs that do not fit. If you want it to stay visible over other apps, turn on **Pin the window**.
 
 You can turn both modes on together. The app remembers your selections and saves the size and position of each layout separately.
