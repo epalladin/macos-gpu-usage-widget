@@ -1,201 +1,13 @@
 import SwiftUI
 import AppKit
 
-struct Server: View {
-    @EnvironmentObject var colors: Palette
-    let host: String
-    let reading: Reading?
-    let busy: Bool
-    let retry: Date?
-    var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Text(host).foregroundStyle(colors[.server]).font(.system(size: 14, weight: .semibold)).lineLimit(1).help(host)
-                Spacer()
-                if let r = reading {
-                    Text(r.time, style: .time).font(.caption).foregroundStyle(colors[.details])
-                } else if busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text("Click Refresh to check").font(.caption).foregroundStyle(colors[.details])
-                }
-            }
-            if let r = reading {
-                if let error = r.error {
-                    Text(error).font(.caption).foregroundStyle(colors[.error]).lineLimit(3).help(error)
-                    if busy {
-                        Text("Retrying…").font(.caption).foregroundStyle(colors[.details])
-                    } else if let retry {
-                        HStack(spacing: 4) {
-                            Text("Retry in")
-                            Text(retry, style: .timer)
-                        }.font(.caption).foregroundStyle(colors[.details])
-                    }
-                } else {
-                    let models = Set(r.cards.map(\.model))
-                    HStack {
-                        Text(models.count == 1 ? "\(r.cards.count) × \(models.first!)" : "\(r.cards.count) GPUs")
-                        Spacer()
-                        Text("Used / total GiB")
-                    }.font(.caption).foregroundStyle(colors[.details])
-                    ForEach(r.cards, id: \.index) { gpu in
-                        HStack(spacing: 9) {
-                            Text("GPU \(gpu.index)").foregroundStyle(colors[.index])
-                            GeometryReader { geo in
-                                Capsule().fill(colors[.track])
-                                    .overlay(alignment: .leading) {
-                                        Capsule().fill(gpu.fraction >= 0.9 ? colors[.warning] : colors[.usage])
-                                            .frame(width: geo.size.width * gpu.fraction)
-                                    }
-                            }.frame(height: 6)
-                            Text(String(format: "%.1f / %.1f", gpu.used / 1024, gpu.total / 1024))
-                                .foregroundStyle(colors[.memory]).frame(width: 92, alignment: .trailing)
-                            Text(String(format: "%.0f%%", gpu.fraction * 100))
-                                .foregroundStyle(colors[.percent]).frame(width: 33, alignment: .trailing)
-                        }.font(.system(size: 11, design: .monospaced))
-                        .help("\(gpu.model) · \(Int(gpu.used)) / \(Int(gpu.total)) MiB")
-                    }
-                }
-            }
-        }.padding(14).background(colors[.card], in: RoundedRectangle(cornerRadius: 13))
-    }
-}
-
-struct DragHandle: NSViewRepresentable {
-    final class Handle: NSView {
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        private var grabPoint = NSPoint.zero
-
-        override func mouseDown(with event: NSEvent) {
-            grabPoint = event.locationInWindow
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard let window else { return }
-            let pointer = window.convertPoint(toScreen: event.locationInWindow)
-            let origin = NSPoint(x: pointer.x - grabPoint.x, y: pointer.y - grabPoint.y)
-            window.setFrameOrigin(origin)
-        }
-
-        override func resetCursorRects() {
-            addCursorRect(bounds, cursor: .openHand)
-        }
-    }
-
-    func makeNSView(context: Context) -> Handle { Handle() }
-    func updateNSView(_ view: Handle, context: Context) {}
-}
-
-final class PanelControls: ObservableObject {
-    @Published var pinned = UserDefaults.standard.bool(forKey: "keepOnTop")
-    var togglePin: () -> Void = {}
-    var collapse: () -> Void = {}
-}
-
-struct Dashboard: View {
-    @ObservedObject var colors: Palette
-    @ObservedObject var controls: PanelControls
-    let menu: NSMenu
-    @ObservedObject var monitor: Monitor
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 14) {
-                Button {
-                    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-                } label: {
-                    Image(systemName: "memorychip").foregroundStyle(colors[.logo])
-                        .frame(width: 26, height: 28).contentShape(Rectangle())
-                }
-                .accessibilityLabel("GPU Memory menu")
-                .help("GPU Memory menu")
-                Text(monitor.editing ? "SSH servers" : "GPU memory")
-                    .font(.headline).foregroundStyle(colors[.title])
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .overlay { DragHandle().help("Drag to move the panel") }
-                if monitor.editing {
-                    Button("Cancel") { monitor.editing = false }
-                    Button("Save") { monitor.save(monitor.selection); monitor.editing = false }.tint(colors[.accent]).buttonStyle(.borderedProminent)
-                } else {
-                    Button(action: controls.togglePin) {
-                        Image(systemName: controls.pinned ? "pin.fill" : "pin")
-                            .foregroundStyle(controls.pinned ? colors[.pin] : colors[.icons])
-                            .frame(width: 26, height: 28).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(controls.pinned ? "Unpin the window" : "Pin the window")
-                    .help(controls.pinned ? "Unpin the window" : "Pin the window")
-                    Button { monitor.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                        .disabled(monitor.hosts.allSatisfy { monitor.busy.contains($0) }).help("Refresh now")
-                    Button {
-                        monitor.selection = monitor.hosts
-                        monitor.choices = monitor.selection + aliases().filter { !monitor.selection.contains($0) }
-                        monitor.search = ""
-                        monitor.editing = true
-                    } label: { Image(systemName: "slider.horizontal.3") }.help("Choose SSH servers")
-                    Button(action: controls.collapse) { Image(systemName: "xmark") }.help("Collapse to a chip")
-                }
-            }.buttonStyle(.plain).foregroundStyle(colors[.icons]).padding(.horizontal, 6).frame(height: 28)
-            if monitor.editing {
-                TextField("Search ~/.ssh/config", text: $monitor.search).textFieldStyle(.roundedBorder)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(monitor.choices.filter { monitor.search.isEmpty || $0.localizedCaseInsensitiveContains(monitor.search) }, id: \.self) { host in
-                            Toggle(host, isOn: Binding(get: { monitor.selection.contains(host) }, set: { on in
-                                if on { monitor.selection.append(host) } else { monitor.selection.removeAll { $0 == host } }
-                            })).toggleStyle(.checkbox)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
-                }
-                Text("\(monitor.selection.count) selected").font(.caption)
-            } else {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        ForEach(monitor.hosts, id: \.self) { host in
-                            Server(host: host, reading: monitor.readings[host],
-                                   busy: monitor.busy.contains(host), retry: monitor.nextPoll(host))
-                        }
-                        if monitor.hosts.isEmpty { Text("Use the sliders above to choose servers.") }
-                    }
-                }
-                HStack {
-                    Circle().fill(monitor.busy.isEmpty ? colors[.idle] : colors[.refreshing]).frame(width: 6, height: 6)
-                    if !monitor.busy.isEmpty {
-                        Text("Refreshing…")
-                    } else if monitor.interval == .manual {
-                        Text("Manual refresh")
-                    } else {
-                        Text("Every \(monitor.interval.label)")
-                    }
-                    Spacer()
-                    Text("\(monitor.readings.values.reduce(0) { $0 + $1.cards.count }) GPUs reporting")
-                }.font(.caption).foregroundStyle(colors[.footer]).padding(.horizontal, 6)
-            }
-        }.padding(14).background(colors[.panel]).clipShape(RoundedRectangle(cornerRadius: 20))
-            .foregroundStyle(colors[.title]).tint(colors[.accent])
-            .environmentObject(colors).preferredColorScheme(colors.scheme)
-    }
-}
-
-struct ResizableDashboard: View {
-    let dashboard: Dashboard
-    static let defaultWidth: CGFloat = 380
-    static let minimumSize = NSSize(width: 304, height: 240)
-
-    var body: some View {
-        GeometryReader { geometry in
-            // Scale controls uniformly. Extra height belongs to the scrolling server list.
-            let size = geometry.size
-            let scale = min(1.6, max(0.8, size.width / Self.defaultWidth))
-            dashboard
-                .frame(width: size.width / scale, height: size.height / scale)
-                .scaleEffect(scale, anchor: .topLeading)
-        }
-    }
-}
-
 // Keep the native outer resize border and extend its hit area into the panel padding.
 final class ResizeContainer: NSView {
     typealias Position = NSCursor.FrameResizePosition
     private var drag: (position: Position, start: NSPoint, frame: NSRect)?
+    var layout = PanelLayout() {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
 
     init(content: NSView, size: NSSize) {
         super.init(frame: NSRect(origin: .zero, size: size))
@@ -209,7 +21,7 @@ final class ResizeContainer: NSView {
     // L-shaped corner targets leave the chip and collapse button clickable.
     private var zones: [(NSRect, Position)] {
         let w = bounds.width, h = bounds.height
-        let edge = min(16, 14 * w / ResizableDashboard.defaultWidth)
+        let edge: CGFloat = layout.horizontal ? 10 : layout.compact ? 14 : min(16, 14 * w / PanelLayout.standardWidth)
         let corner: CGFloat = 34
         func cornerZone(_ position: Position, right: Bool, top: Bool) -> [(NSRect, Position)] {
             let horizontal = NSRect(x: right ? w - corner : 0, y: top ? h - edge : 0,
@@ -302,20 +114,27 @@ class Delegate: NSObject, NSApplicationDelegate {
     }()
     let chip = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 44, height: 40),
                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    lazy var serverPicker: NSWindow = {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "SSH Servers"
+        window.isReleasedWhenClosed = false
+        window.level = Panel.pinnedLevel
+        window.contentView = NSHostingView(rootView: ServerPicker(monitor: monitor, colors: colors) { [weak window] in
+            window?.close()
+        })
+        return window
+    }()
     let menu = NSMenu()
     let intervals = NSMenu(title: "Refresh Interval")
     let visibilityItem = NSMenuItem(title: "Collapse to Chip", action: #selector(toggle), keyEquivalent: "")
     let pinItem = NSMenuItem(title: "Pin the window", action: #selector(pin), keyEquivalent: "")
+    let compactItem = NSMenuItem(title: "Super Compact", action: #selector(toggleCompact), keyEquivalent: "")
+    let horizontalItem = NSMenuItem(title: "Horizontal", action: #selector(toggleHorizontal), keyEquivalent: "")
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let panel = Panel(contentRect: .zero, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let area = NSScreen.main!.visibleFrame
-        let height = min(626, area.height - 30)
-        let width = ResizableDashboard.defaultWidth
-        panel.minSize = ResizableDashboard.minimumSize
-        panel.setFrame(NSRect(x: area.maxX - width - 17, y: area.maxY - height - 16,
-                              width: width, height: height), display: false)
-        panel.setFrameAutosaveName("GPUPosition")
+        restorePanelFrame()
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -348,20 +167,85 @@ class Delegate: NSObject, NSApplicationDelegate {
             option.state = monitor.interval == value ? .on : .off
         }
         frequency.submenu = intervals
-        for entry in [visibilityItem, pinItem, refresh, frequency, customize, NSMenuItem(title: "Quit GPU Memory", action: #selector(quit), keyEquivalent: "")] {
+        let servers = NSMenuItem(title: "Choose SSH Servers…", action: #selector(chooseServers), keyEquivalent: "")
+        let quit = NSMenuItem(title: "Quit GPU Memory", action: #selector(quit), keyEquivalent: "")
+        for entry in [visibilityItem, pinItem, compactItem, horizontalItem, servers, refresh, frequency, customize, quit] {
             entry.target = self
             menu.addItem(entry)
         }
         item.menu = menu
         controls.togglePin = { [weak self] in self?.pin() }
         controls.collapse = { [weak self] in self?.collapse() }
+        controls.chooseServers = { [weak self] in self?.chooseServers() }
         applyPin()
+        updateLayoutMenu()
         let dashboard = Dashboard(colors: colors, controls: controls, menu: menu, monitor: monitor)
-        let hostingView = NSHostingView(rootView: ResizableDashboard(dashboard: dashboard))
+        let hostingView = NSHostingView(rootView: dashboard)
         hostingView.sizingOptions = [] // AppKit owns the frame and restores the saved size.
-        panel.contentView = ResizeContainer(content: hostingView, size: panel.frame.size)
+        let container = ResizeContainer(content: hostingView, size: panel.frame.size)
+        container.layout = controls.layout
+        panel.contentView = container
         show()
         monitor.start()
+    }
+
+    private func restorePanelFrame(on preferredScreen: NSScreen? = nil) {
+        let layout = controls.layout
+        guard let fallback = preferredScreen ?? NSScreen.main else { return }
+        panel.setFrameAutosaveName("")
+        panel.minSize = layout.minimumSize
+        panel.setFrame(layout.defaultFrame(in: fallback.visibleFrame), display: false)
+        if panel.setFrameUsingName(layout.frameName, force: true) {
+            let frame = panel.frame
+            let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) }
+            let fitted = screen.map { layout.fittedFrame(frame, in: $0.visibleFrame) }
+                ?? layout.defaultFrame(in: fallback.visibleFrame)
+            panel.setFrame(fitted, display: true)
+        }
+        panel.setFrameAutosaveName(layout.frameName)
+    }
+
+    private func updateLayoutMenu() {
+        compactItem.state = controls.layout.compact ? .on : .off
+        horizontalItem.state = controls.layout.horizontal ? .on : .off
+    }
+
+    private func setLayout(_ layout: PanelLayout) {
+        let screen = (panel.isVisible ? panel.screen : chip.screen) ?? NSScreen.main
+        panel.saveFrame(usingName: controls.layout.frameName)
+        controls.layout = layout
+        UserDefaults.standard.set(layout.compact, forKey: "compactMode")
+        UserDefaults.standard.set(layout.horizontal, forKey: "horizontalMode")
+        restorePanelFrame(on: screen)
+        (panel.contentView as? ResizeContainer)?.layout = layout
+        updateLayoutMenu()
+        show()
+    }
+
+    @objc func toggleCompact() {
+        setLayout(PanelLayout(compact: !controls.layout.compact, horizontal: controls.layout.horizontal))
+    }
+
+    @objc func toggleHorizontal() {
+        setLayout(PanelLayout(compact: controls.layout.compact, horizontal: !controls.layout.horizontal))
+    }
+
+    @objc func chooseServers() {
+        if !serverPicker.isVisible {
+            monitor.selection = monitor.hosts
+            monitor.choices = monitor.selection + aliases().filter { !monitor.selection.contains($0) }
+            monitor.search = ""
+            if let area = (panel.isVisible ? panel.screen : chip.screen)?.visibleFrame ?? NSScreen.main?.visibleFrame {
+                let frame = panel.isVisible ? panel.frame : chip.frame
+                let size = serverPicker.frame.size
+                let x = controls.layout.horizontal ? frame.midX - size.width / 2 : frame.minX - size.width - 10
+                let top = controls.layout.horizontal ? frame.minY - 8 : frame.maxY
+                serverPicker.setFrameTopLeftPoint(NSPoint(x: min(max(x, area.minX), area.maxX - size.width),
+                    y: min(max(top, area.minY + size.height), area.maxY)))
+            }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        serverPicker.makeKeyAndOrderFront(nil)
     }
 
     func applicationWillTerminate(_ notification: Notification) { monitor.stop() }

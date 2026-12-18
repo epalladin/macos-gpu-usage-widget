@@ -14,5 +14,5 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-swiftc Appearance.swift Polling.swift Monitor.swift main.swift -o "$app/Contents/MacOS/GPUMemory"
+swiftc Appearance.swift Dashboard.swift Polling.swift Monitor.swift main.swift -o "$app/Contents/MacOS/GPUMemory"
 codesign --force --sign - "$app"

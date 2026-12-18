@@ -100,7 +100,6 @@ func query(_ host: String, socket: String? = nil) -> Reading {
 }
 
 final class Monitor: ObservableObject {
-    @Published var editing = false
     @Published var choices = [String]()
     @Published var selection = [String]()
     @Published var search = ""

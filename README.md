@@ -50,11 +50,20 @@ The first launch starts with **no servers selected**. Click the **sliders** icon
 | Action | How |
 | --- | --- |
 | Refresh readings | Click the circular arrow or choose **Refresh Now** from the chip menu. |
-| Move the panel | Drag the title or the empty space between the title and the buttons. |
-| Resize the panel | Move just inside any edge or corner until the resize cursor appears, then drag. Width scales the text and bars, while height changes how many rows fit. The app remembers the size. |
+| Move the panel | Drag the title in the standard panel or the grip beside the chip in the other layouts. |
+| Resize the panel | Move just inside any edge or corner until the resize cursor appears, then drag. In the standard layout, width scales the text and bars, and height changes how many rows fit. |
 | Keep it visible | Click the pin beside Refresh or choose **Pin the window** from the chip menu. A filled pin keeps the panel above normal windows and standard floating palettes, even when another app has focus. The setting survives a restart. |
 | Hide or reopen | Click **×** or choose **Collapse to Chip**. Click the small floating chip to restore the panel, or choose **Show GPU Memory** from the macOS menu bar chip. |
 | Stop polling | Choose **Quit GPU Memory** in the menu bar. Choose **Refresh Interval → Manual** to pause automatic polling without quitting. |
+
+## Display modes
+
+Open the chip menu in the panel or macOS menu bar to switch layouts.
+
+- **Super Compact** shows each server name and one unlabeled memory bar per GPU.
+- **Horizontal** places a strip beneath the macOS menu bar on first use. Scroll sideways to see servers or GPUs that do not fit. If you want it to stay visible over other apps, turn on **Pin the window**.
+
+You can turn both modes on together. The app remembers your selections and saves the size and position of each layout separately.
 
 ## Polling and VPN access
 
